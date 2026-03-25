@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Warehouse Simulation</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #0d1117; color: #eee; display: flex; height: 100vh; overflow: hidden; }
+
+  .sidebar {
+    width: 300px; background: #161b22; padding: 16px; display: flex; flex-direction: column; gap: 10px;
+    border-right: 2px solid #30363d; overflow-y: auto;
+  }
+  .sidebar h2 { font-size: 18px; color: #58a6ff; }
+  .sidebar h3 { font-size: 12px; color: #8b949e; margin-top: 8px; text-transform: uppercase; letter-spacing: 1px; }
+
+  .param-row { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+  .param-row label { font-size: 12px; color: #8b949e; width: 120px; }
+  .param-row input, .param-row select {
+    width: 80px; padding: 4px 6px; background: #0d1117; border: 1px solid #30363d;
+    border-radius: 4px; color: #eee; font-size: 12px; text-align: center;
+  }
+  .param-row .unit { font-size: 11px; color: #484f58; width: 30px; }
+
+  .btn {
+    padding: 10px 16px; border: 1px solid #30363d; border-radius: 8px; background: #21262d;
+    color: #c9d1d9; cursor: pointer; font-size: 13px; transition: all 0.2s; text-align: center; font-weight: 600;
+  }
+  .btn:hover { border-color: #58a6ff; color: #fff; }
+  .btn.primary { background: #238636; border-color: #238636; color: #fff; }
+  .btn.primary:hover { background: #2ea043; }
+  .btn.danger { background: #da3633; border-color: #da3633; color: #fff; }
+  .btn.danger:hover { background: #f85149; }
+  .btn.active { background: #1f6feb; border-color: #1f6feb; }
+
+  .btn-row { display: flex; gap: 6px; }
+  .btn-row .btn { flex: 1; }
+
+  .main { flex: 1; display: flex; flex-direction: column; }
+
+  .toolbar {
+    height: 52px; background: #161b22; display: flex; align-items: center; padding: 0 16px; gap: 16px;
+    border-bottom: 2px solid #30363d;
+  }
+  .time-display {
+    background: #0d1117; padding: 6px 16px; border-radius: 8px; border: 1px solid #30363d;
+    font-family: 'Consolas', monospace; font-size: 16px; color: #58a6ff; font-weight: 700; min-width: 160px; text-align: center;
+  }
+  .speed-badge { font-size: 12px; color: #8b949e; background: #21262d; padding: 4px 10px; border-radius: 12px; }
+
+  .canvas-area {
+    flex: 1; overflow: auto; position: relative; background: #0d1117;
+  }
+  .canvas {
+    position: relative; margin: 30px;
+    background-image: linear-gradient(to right, rgba(48,54,61,0.3) 1px, transparent 1px),
+                      linear-gradient(to bottom, rgba(48,54,61,0.3) 1px, transparent 1px);
+  }
+
+  /* Zones */
+  .zone {
+    position: absolute; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+    flex-direction: column; font-size: 11px; font-weight: 600; color: rgba(255,255,255,0.85);
+    text-shadow: 0 1px 3px rgba(0,0,0,0.6); user-select: none; border: 2px solid rgba(255,255,255,0.1);
+    transition: opacity 0.3s;
+  }
+  .zone .zone-label { pointer-events: none; }
+  .zone .zone-dim { font-size: 9px; color: rgba(255,255,255,0.4); pointer-events: none; }
+  .zone .fill-bar {
+    position: absolute; bottom: 0; left: 0; right: 0; border-radius: 0 0 4px 4px;
+    transition: height 0.5s, background 0.5s;
+  }
+  .zone .fill-text {
+    position: absolute; bottom: 4px; right: 6px; font-size: 10px; font-weight: 700;
+    color: rgba(255,255,255,0.8); pointer-events: none;
+  }
+
+  /* Forklift */
+  .forklift {
+    position: absolute; width: 16px; height: 16px; border-radius: 50%; z-index: 200;
+    display: flex; align-items: center; justify-content: center; font-size: 8px;
+    transition: left 0.3s linear, top 0.3s linear; pointer-events: none;
+    box-shadow: 0 0 8px rgba(255,255,255,0.3);
+  }
+  .forklift.carrying { box-shadow: 0 0 12px rgba(255,200,0,0.6); }
+  .forklift-label {
+    position: absolute; top: -14px; left: 50%; transform: translateX(-50%);
+    font-size: 8px; color: rgba(255,255,255,0.6); white-space: nowrap; pointer-events: none;
+  }
+
+  /* Trail */
+  .trail-dot {
+    position: absolute; width: 4px; height: 4px; border-radius: 50%; opacity: 0.3;
+    pointer-events: none; z-index: 150;
+  }
+
+  /* Heatmap overlay */
+  .heat-cell {
+    position: absolute; pointer-events: none; z-index: 100; transition: background 0.5s;
+  }
+
+  /* Right panel */
+  .right-panel {
+    width: 280px; background: #161b22; border-left: 2px solid #30363d; padding: 16px;
+    display: flex; flex-direction: column; gap: 10px; overflow-y: auto;
+  }
+  .right-panel h3 { font-size: 13px; color: #58a6ff; }
+
+  .stat-card {
+    background: #0d1117; border: 1px solid #30363d; border-radius: 10px; padding: 12px;
+  }
+  .stat-card .stat-title { font-size: 11px; color: #8b949e; text-transform: uppercase; letter-spacing: 0.5px; }
+  .stat-card .stat-value { font-size: 24px; font-weight: 700; color: #58a6ff; margin-top: 2px; }
+  .stat-card .stat-sub { font-size: 11px; color: #484f58; }
+
+  .stat-row { display: flex; gap: 8px; }
+  .stat-row .stat-card { flex: 1; }
+
+  .mini-chart { width: 100%; height: 60px; position: relative; margin-top: 6px; }
+  .mini-chart canvas { width: 100%; height: 100%; }
+
+  .log-box {
+    background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 8px;
+    font-size: 11px; font-family: 'Consolas', monospace; color: #8b949e;
+    height: 150px; overflow-y: auto;
+  }
+  .log-box .log-entry { padding: 2px 0; border-bottom: 1px solid #21262d; }
+  .log-box .log-time { color: #484f58; }
+  .log-box .log-in { color: #3fb950; }
+  .log-box .log-out { color: #f0883e; }
+  .log-box .log-move { color: #58a6ff; }
+
+  /* Progress bars */
+  .progress-bar { width: 100%; height: 8px; background: #21262d; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .progress-fill { height: 100%; border-radius: 4px; transition: width 0.5s, background 0.3s; }
+
+  .legend-row { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #8b949e; margin-top: 2px; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<div class="sidebar">
+  <h2>Warehouse Simulation</h2>
+
+  <h3>Warehouse</h3>
+  <div class="param-row"><label>Width:</label><input id="whW" type="number" value="40" step="1"><span class="unit">m</span></div>
+  <div class="param-row"><label>Depth:</label><input id="whD" type="number" value="25" step="1"><span class="unit">m</span></div>
+
+  <h3>Rack Configuration</h3>
+  <div class="param-row"><label>Rack rows:</label><input id="rackRows" type="number" value="5" min="1" max="15"></div>
+  <div class="param-row"><label>Bays per row:</label><input id="rackBays" type="number" value="10" min="1" max="30"></div>
+  <div class="param-row"><label>Rack levels:</label><input id="rackLevels" type="number" value="4" min="1" max="8"></div>
+  <div class="param-row"><label>Rack width:</label><input id="rackW" type="number" value="12" step="0.5"><span class="unit">m</span></div>
+  <div class="param-row"><label>Rack depth:</label><input id="rackDepth" type="number" value="2.0" step="0.1"><span class="unit">m</span></div>
+  <div class="param-row"><label>Aisle width:</label><input id="aisleW" type="number" value="3.0" step="0.1"><span class="unit">m</span></div>
+
+  <h3>Operations</h3>
+  <div class="param-row"><label>Forklifts:</label><input id="numForklifts" type="number" value="4" min="1" max="12"></div>
+  <div class="param-row"><label>Forklift speed:</label><input id="forkSpeed" type="number" value="2.0" step="0.1"><span class="unit">m/s</span></div>
+  <div class="param-row"><label>Inbound rate:</label><input id="inRate" type="number" value="30" min="1"><span class="unit">/hr</span></div>
+  <div class="param-row"><label>Outbound rate:</label><input id="outRate" type="number" value="25" min="1"><span class="unit">/hr</span></div>
+  <div class="param-row"><label>Pick time:</label><input id="pickTime" type="number" value="15" min="1"><span class="unit">sec</span></div>
+  <div class="param-row"><label>Load time:</label><input id="loadTime" type="number" value="20" min="1"><span class="unit">sec</span></div>
+
+  <h3>Simulation</h3>
+  <div class="param-row"><label>Duration:</label><input id="simDuration" type="number" value="8" min="1" max="24"><span class="unit">hrs</span></div>
+  <div class="param-row">
+    <label>Speed:</label>
+    <select id="simSpeed" style="width:80px;">
+      <option value="1">1x</option>
+      <option value="5">5x</option>
+      <option value="10" selected>10x</option>
+      <option value="30">30x</option>
+      <option value="60">60x</option>
+      <option value="120">120x</option>
+    </select>
+  </div>
+
+  <h3>Display</h3>
+  <div class="btn-row">
+    <button class="btn" id="btnHeat" onclick="toggleHeatmap()">Heatmap</button>
+    <button class="btn" id="btnTrail" onclick="toggleTrails()">Trails</button>
+  </div>
+
+  <div style="margin-top: 10px;"></div>
+  <button class="btn primary" id="btnStart" onclick="startSim()">Start Simulation</button>
+  <div class="btn-row">
+    <button class="btn" id="btnPause" onclick="pauseSim()" disabled>Pause</button>
+    <button class="btn danger" id="btnReset" onclick="resetSim()">Reset</button>
+  </div>
+</div>
+
+<div class="main">
+  <div class="toolbar">
+    <div class="time-display" id="timeDisplay">00:00:00</div>
+    <span class="speed-badge" id="speedBadge">10x speed</span>
+    <span style="color:#8b949e; font-size:12px;" id="statusText">Ready</span>
+  </div>
+  <div class="canvas-area">
+    <div class="canvas" id="canvas"></div>
+  </div>
+</div>
+
+<div class="right-panel">
+  <h3>Real-time Dashboard</h3>
+
+  <div class="stat-row">
+    <div class="stat-card">
+      <div class="stat-title">Inbound</div>
+      <div class="stat-value" id="valInbound">0</div>
+      <div class="stat-sub" id="valInRate">0 /hr</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-title">Outbound</div>
+      <div class="stat-value" id="valOutbound">0</div>
+      <div class="stat-sub" id="valOutRate">0 /hr</div>
+    </div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-title">Rack Occupancy</div>
+    <div class="stat-value" id="valOccupancy">0%</div>
+    <div class="progress-bar"><div class="progress-fill" id="occBar" style="width:0%; background:#238636;"></div></div>
+    <div class="stat-sub"><span id="valSlotsFilled">0</span> / <span id="valSlotsTotal">0</span> slots</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-title">Forklift Utilization</div>
+    <div class="stat-value" id="valForkUtil">0%</div>
+    <div class="progress-bar"><div class="progress-fill" id="forkBar" style="width:0%; background:#1f6feb;"></div></div>
+    <div id="forkList" style="margin-top:6px;"></div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-title">Throughput (per hour)</div>
+    <div class="mini-chart"><canvas id="chartCanvas"></canvas></div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-title">Bottleneck Analysis</div>
+    <div id="bottleneckInfo" style="font-size:12px; color:#8b949e; margin-top:4px;">Waiting for data...</div>
+  </div>
+
+  <h3>Activity Log</h3>
+  <div class="log-box" id="logBox"></div>
+
+  <h3>Legend</h3>
+  <div class="legend-row"><div class="legend-dot" style="background:#d35400;"></div> Rack (Selective)</div>
+  <div class="legend-row"><div class="legend-dot" style="background:#1abc9c;"></div> Receiving Dock</div>
+  <div class="legend-row"><div class="legend-dot" style="background:#16a085;"></div> Shipping Dock</div>
+  <div class="legend-row"><div class="legend-dot" style="background:#8e44ad;"></div> QC / Staging</div>
+  <div class="legend-row"><div class="legend-dot" style="background:#3498db;"></div> Forklift (idle)</div>
+  <div class="legend-row"><div class="legend-dot" style="background:#f0883e;"></div> Forklift (carrying)</div>
+</div>
+
+<script>
+// ===== CONFIG =====
+const CELL = 20; // px per meter
+let simRunning = false, simPaused = false, simTimer = null;
+let simTime = 0; // seconds
+let showHeatmap = false, showTrails = false;
+
+// ===== LAYOUT GENERATION =====
+let zones = [];
+let rackSlots = []; // { rackIdx, level, bay, filled }
+let forklifts = [];
+let heatGrid = [];
+
+// Throughput tracking
+let inboundCount = 0, outboundCount = 0;
+let hourlyIn = [], hourlyOut = [];
+let inThisHour = 0, outThisHour = 0;
+let lastHour = 0;
+let pendingInbound = 0, pendingOutbound = 0;
+
+const canvas = document.getElementById('canvas');
+
+function buildLayout() {
+  canvas.innerHTML = '';
+  zones = []; rackSlots = [];
+
+  const whW = parseInt(document.getElementById('whW').value) || 40;
+  const whD = parseInt(document.getElementById('whD').value) || 25;
+  const rackRows = parseInt(document.getElementById('rackRows').value) || 5;
+  const rackBays = parseInt(document.getElementById('rackBays').value) || 10;
+  const rackLevels = parseInt(document.getElementById('rackLevels').value) || 4;
+  const rackW = parseFloat(document.getElementById('rackW').value) || 12;
+  const rackDepth = parseFloat(document.getElementById('rackDepth').value) || 2.0;
+  const aisleW = parseFloat(document.getElementById('aisleW').value) || 3.0;
+
+  canvas.style.width = whW * CELL + 'px';
+  canvas.style.height = whD * CELL + 'px';
+  canvas.style.backgroundSize = CELL + 'px ' + CELL + 'px';
+
+  // Receiving dock (left side)
+  zones.push({ id: 'receiving', type: 'dock-in', label: 'Receiving Dock', color: '#1abc9c',
+    x: 0, y: 3, w: 3, h: whD - 6 });
+
+  // Shipping dock (right side)
+  zones.push({ id: 'shipping', type: 'dock-out', label: 'Shipping Dock', color: '#16a085',
+    x: whW - 3, y: 3, w: 3, h: whD - 6 });
+
+  // QC / Staging (near receiving)
+  zones.push({ id: 'staging-in', type: 'staging', label: 'Inbound Staging', color: '#8e44ad',
+    x: 4, y: 2, w: 3, h: whD - 4 });
+
+  // Outbound staging (near shipping)
+  zones.push({ id: 'staging-out', type: 'staging', label: 'Outbound Staging', color: '#8e44ad',
+    x: whW - 7, y: 2, w: 3, h: whD - 4 });
+
+  // Racks
+  const rackStartX = 9;
+  const rackStartY = 2;
+  const rackAreaW = whW - 18;
+
+  for (let r = 0; r < rackRows; r++) {
+    const ry = rackStartY + r * (rackDepth + aisleW);
+    if (ry + rackDepth > whD - 1) break;
+
+    const actualW = Math.min(rackW, rackAreaW);
+    const rx = rackStartX + (rackAreaW - actualW) / 2;
+
+    const rackIdx = zones.length;
+    zones.push({
+      id: `rack-${r}`, type: 'rack', label: `Rack Row ${String.fromCharCode(65 + r)}`,
+      color: '#d35400', x: rx, y: ry, w: actualW, h: rackDepth,
+      levels: rackLevels, bays: rackBays, fillLevel: 0.3 // start 30% full
+    });
+
+    // Create slots
+    for (let l = 0; l < rackLevels; l++) {
+      for (let b = 0; b < rackBays; b++) {
+        rackSlots.push({ rackIdx, level: l, bay: b, filled: Math.random() < 0.3 });
+      }
+    }
+  }
+
+  // Render zones
+  zones.forEach((z, i) => {
+    const el = document.createElement('div');
+    el.className = 'zone';
+    el.id = 'zone-' + z.id;
+    el.style.left = z.x * CELL + 'px';
+    el.style.top = z.y * CELL + 'px';
+    el.style.width = z.w * CELL + 'px';
+    el.style.height = z.h * CELL + 'px';
+    el.style.background = z.color;
+
+    let inner = `<span class="zone-label">${z.label}</span>`;
+    inner += `<span class="zone-dim">${z.w}m x ${z.h}m</span>`;
+    if (z.type === 'rack') {
+      inner += `<div class="fill-bar" id="fill-${z.id}" style="height:30%; background:rgba(0,0,0,0.4);"></div>`;
+      inner += `<span class="fill-text" id="filltext-${z.id}">30%</span>`;
+    }
+    el.innerHTML = inner;
+    canvas.appendChild(el);
+  });
+
+  // Init heatmap grid
+  heatGrid = [];
+  for (let gy = 0; gy < whD; gy++) {
+    heatGrid[gy] = [];
+    for (let gx = 0; gx < whW; gx++) {
+      heatGrid[gy][gx] = 0;
+    }
+  }
+
+  updateSlotStats();
+}
+
+// ===== FORKLIFTS =====
+function createForklifts() {
+  document.querySelectorAll('.forklift').forEach(e => e.remove());
+  forklifts = [];
+  const n = parseInt(document.getElementById('numForklifts').value) || 4;
+  const whD = parseInt(document.getElementById('whD').value) || 25;
+  const colors = ['#58a6ff','#3fb950','#d2a8ff','#f778ba','#ffa657','#79c0ff','#7ee787','#ff7b72','#e3b341','#a5d6ff','#ffc680','#d73a49'];
+
+  for (let i = 0; i < n; i++) {
+    const fl = {
+      id: i, color: colors[i % colors.length],
+      x: 5, y: 3 + (i * 3) % (whD - 6),
+      state: 'idle', // idle, moving-to-pick, picking, moving-to-drop, dropping
+      task: null, carrying: false,
+      targetX: 0, targetY: 0,
+      busyUntil: 0, busyTime: 0, totalTime: 0,
+      path: [], pathIdx: 0,
+    };
+    forklifts.push(fl);
+
+    const el = document.createElement('div');
+    el.className = 'forklift';
+    el.id = 'fork-' + i;
+    el.style.left = fl.x * CELL + 'px';
+    el.style.top = fl.y * CELL + 'px';
+    el.style.background = fl.color;
+    el.innerHTML = `<span class="forklift-label">F${i+1}</span>`;
+    canvas.appendChild(el);
+  }
+}
+
+function assignTask(fl) {
+  // Decide: inbound or outbound task
+  const doInbound = pendingInbound > 0 || (pendingOutbound <= 0 && Math.random() < 0.55);
+
+  const racks = zones.filter(z => z.type === 'rack');
+  if (racks.length === 0) return;
+
+  if (doInbound && pendingInbound > 0) {
+    pendingInbound--;
+    // Pick from receiving staging, drop at rack
+    const staging = zones.find(z => z.id === 'staging-in');
+    const rack = racks[Math.floor(Math.random() * racks.length)];
+    fl.task = 'inbound';
+    fl.path = [
+      { x: staging.x + staging.w / 2, y: staging.y + Math.random() * staging.h, action: 'pick' },
+      { x: rack.x + Math.random() * rack.w, y: rack.y + rack.h / 2, action: 'drop' },
+    ];
+    fl.pathIdx = 0;
+    fl.state = 'moving-to-pick';
+    fl.carrying = false;
+    setTarget(fl, fl.path[0]);
+  } else if (pendingOutbound > 0) {
+    pendingOutbound--;
+    const rack = racks[Math.floor(Math.random() * racks.length)];
+    const staging = zones.find(z => z.id === 'staging-out');
+    fl.task = 'outbound';
+    fl.path = [
+      { x: rack.x + Math.random() * rack.w, y: rack.y + rack.h / 2, action: 'pick' },
+      { x: staging.x + staging.w / 2, y: staging.y + Math.random() * staging.h, action: 'drop' },
+    ];
+    fl.pathIdx = 0;
+    fl.state = 'moving-to-pick';
+    fl.carrying = false;
+    setTarget(fl, fl.path[0]);
+  } else {
+    fl.state = 'idle';
+  }
+}
+
+function setTarget(fl, point) {
+  fl.targetX = point.x;
+  fl.targetY = point.y;
+}
+
+// ===== SIMULATION LOOP =====
+function simTick(dtReal) {
+  const speed = parseInt(document.getElementById('simSpeed').value) || 10;
+  const dt = dtReal * speed; // simulated seconds
+  const duration = (parseInt(document.getElementById('simDuration').value) || 8) * 3600;
+  const forkSpeed = parseFloat(document.getElementById('forkSpeed').value) || 2.0;
+  const pickTimeSec = parseInt(document.getElementById('pickTime').value) || 15;
+  const loadTimeSec = parseInt(document.getElementById('loadTime').value) || 20;
+  const inRatePerSec = (parseInt(document.getElementById('inRate').value) || 30) / 3600;
+  const outRatePerSec = (parseInt(document.getElementById('outRate').value) || 25) / 3600;
+
+  simTime += dt;
+  if (simTime >= duration) { stopSim(); return; }
+
+  // Generate tasks
+  pendingInbound += inRatePerSec * dt;
+  pendingOutbound += outRatePerSec * dt;
+
+  // Current hour
+  const curHour = Math.floor(simTime / 3600);
+  if (curHour > lastHour) {
+    hourlyIn.push(inThisHour);
+    hourlyOut.push(outThisHour);
+    inThisHour = 0; outThisHour = 0;
+    lastHour = curHour;
+  }
+
+  // Update forklifts
+  forklifts.forEach(fl => {
+    fl.totalTime += dt;
+
+    if (fl.state === 'idle') {
+      assignTask(fl);
+      return;
+    }
+
+    if (fl.state === 'busy') {
+      if (simTime >= fl.busyUntil) {
+        fl.busyTime += (fl.busyUntil - (simTime - dt) > 0 ? fl.busyUntil - (simTime - dt) : 0);
+        // Finished action
+        const point = fl.path[fl.pathIdx];
+        if (point.action === 'pick') {
+          fl.carrying = true;
+          fl.pathIdx++;
+          if (fl.pathIdx < fl.path.length) {
+            fl.state = 'moving-to-drop';
+            setTarget(fl, fl.path[fl.pathIdx]);
+          }
+        } else if (point.action === 'drop') {
+          fl.carrying = false;
+          // Complete task
+          if (fl.task === 'inbound') {
+            inboundCount++; inThisHour++;
+            fillRandomSlot(true);
+            addLog('in', `F${fl.id+1} stored pallet (Rack)`);
+          } else {
+            outboundCount++; outThisHour++;
+            fillRandomSlot(false);
+            addLog('out', `F${fl.id+1} shipped pallet`);
+          }
+          fl.state = 'idle';
+          fl.task = null;
+        }
+      } else {
+        fl.busyTime += dt;
+      }
+      return;
+    }
+
+    // Moving
+    const dx = fl.targetX - fl.x;
+    const dy = fl.targetY - fl.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    const moveStep = forkSpeed * dt;
+
+    if (dist <= moveStep + 0.1) {
+      fl.x = fl.targetX;
+      fl.y = fl.targetY;
+      fl.busyTime += dt;
+
+      // Arrived
+      const point = fl.path[fl.pathIdx];
+      const waitTime = point.action === 'pick' ? pickTimeSec : loadTimeSec;
+      fl.state = 'busy';
+      fl.busyUntil = simTime + waitTime;
+      addLog('move', `F${fl.id+1} arrived at ${point.action} point`);
+    } else {
+      fl.x += (dx / dist) * moveStep;
+      fl.y += (dy / dist) * moveStep;
+      fl.busyTime += dt;
+    }
+
+    // Heatmap
+    const gx = Math.floor(fl.x);
+    const gy = Math.floor(fl.y);
+    if (heatGrid[gy] && heatGrid[gy][gx] !== undefined) {
+      heatGrid[gy][gx] += dt;
+    }
+  });
+
+  updateDisplay();
+}
+
+function fillRandomSlot(fill) {
+  const empties = rackSlots.filter(s => fill ? !s.filled : s.filled);
+  if (empties.length > 0) {
+    empties[Math.floor(Math.random() * empties.length)].filled = fill;
+  }
+}
+
+// ===== DISPLAY =====
+function updateDisplay() {
+  // Time
+  const h = Math.floor(simTime / 3600);
+  const m = Math.floor((simTime % 3600) / 60);
+  const s = Math.floor(simTime % 60);
+  document.getElementById('timeDisplay').textContent =
+    String(h).padStart(2,'0') + ':' + String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+
+  // Forklifts
+  forklifts.forEach(fl => {
+    const el = document.getElementById('fork-' + fl.id);
+    if (!el) return;
+    el.style.left = (fl.x * CELL - 8) + 'px';
+    el.style.top = (fl.y * CELL - 8) + 'px';
+    el.className = 'forklift' + (fl.carrying ? ' carrying' : '');
+    el.style.background = fl.carrying ? '#f0883e' : fl.color;
+
+    // Trail
+    if (showTrails && (fl.state === 'moving-to-pick' || fl.state === 'moving-to-drop')) {
+      const dot = document.createElement('div');
+      dot.className = 'trail-dot';
+      dot.style.left = (fl.x * CELL) + 'px';
+      dot.style.top = (fl.y * CELL) + 'px';
+      dot.style.background = fl.color;
+      canvas.appendChild(dot);
+      setTimeout(() => dot.remove(), 5000);
+    }
+  });
+
+  // Stats
+  document.getElementById('valInbound').textContent = inboundCount;
+  document.getElementById('valOutbound').textContent = outboundCount;
+  const hrs = Math.max(simTime / 3600, 0.01);
+  document.getElementById('valInRate').textContent = (inboundCount / hrs).toFixed(1) + ' /hr';
+  document.getElementById('valOutRate').textContent = (outboundCount / hrs).toFixed(1) + ' /hr';
+
+  // Slots
+  updateSlotStats();
+
+  // Forklift util
+  let totalUtil = 0;
+  let forkHtml = '';
+  forklifts.forEach(fl => {
+    const util = fl.totalTime > 0 ? (fl.busyTime / fl.totalTime * 100) : 0;
+    totalUtil += util;
+    const stateEmoji = fl.state === 'idle' ? 'IDLE' : fl.carrying ? 'CARRY' : 'MOVE';
+    forkHtml += `<div class="legend-row"><div class="legend-dot" style="background:${fl.color}"></div>F${fl.id+1}: ${util.toFixed(0)}% — ${stateEmoji}</div>`;
+  });
+  const avgUtil = forklifts.length > 0 ? totalUtil / forklifts.length : 0;
+  document.getElementById('valForkUtil').textContent = avgUtil.toFixed(0) + '%';
+  document.getElementById('forkBar').style.width = avgUtil + '%';
+  document.getElementById('forkBar').style.background = avgUtil > 80 ? '#da3633' : avgUtil > 50 ? '#d29922' : '#1f6feb';
+  document.getElementById('forkList').innerHTML = forkHtml;
+
+  // Rack fill visualization
+  const racks = zones.filter(z => z.type === 'rack');
+  racks.forEach((rack, ri) => {
+    const slots = rackSlots.filter(s => s.rackIdx === zones.indexOf(rack));
+    const filled = slots.filter(s => s.filled).length;
+    const pct = slots.length > 0 ? (filled / slots.length * 100) : 0;
+    rack.fillLevel = pct / 100;
+    const bar = document.getElementById('fill-' + rack.id);
+    const text = document.getElementById('filltext-' + rack.id);
+    if (bar) {
+      bar.style.height = pct + '%';
+      bar.style.background = pct > 90 ? 'rgba(218,54,51,0.5)' : pct > 70 ? 'rgba(210,169,34,0.4)' : 'rgba(0,0,0,0.4)';
+    }
+    if (text) text.textContent = pct.toFixed(0) + '%';
+  });
+
+  // Chart
+  drawChart();
+
+  // Bottleneck
+  updateBottleneck();
+
+  // Heatmap
+  if (showHeatmap) renderHeatmap();
+}
+
+function updateSlotStats() {
+  const filled = rackSlots.filter(s => s.filled).length;
+  const total = rackSlots.length;
+  const pct = total > 0 ? (filled / total * 100) : 0;
+  document.getElementById('valOccupancy').textContent = pct.toFixed(1) + '%';
+  document.getElementById('occBar').style.width = pct + '%';
+  document.getElementById('occBar').style.background = pct > 90 ? '#da3633' : pct > 70 ? '#d29922' : '#238636';
+  document.getElementById('valSlotsFilled').textContent = filled;
+  document.getElementById('valSlotsTotal').textContent = total;
+}
+
+function updateBottleneck() {
+  const inRate = parseInt(document.getElementById('inRate').value) || 30;
+  const outRate = parseInt(document.getElementById('outRate').value) || 25;
+  const n = forklifts.length;
+  const pickT = parseInt(document.getElementById('pickTime').value) || 15;
+  const loadT = parseInt(document.getElementById('loadTime').value) || 20;
+  const avgCycleTime = pickT + loadT + 30; // ~30s travel
+  const maxCapacity = Math.floor(n * 3600 / avgCycleTime);
+  const demand = inRate + outRate;
+
+  let html = '';
+  if (demand > maxCapacity * 0.9) {
+    html += `<div style="color:#f85149;">Forklift capacity near limit! Max ~${maxCapacity}/hr, demand ${demand}/hr</div>`;
+  }
+  const filled = rackSlots.filter(s => s.filled).length;
+  const pct = rackSlots.length > 0 ? filled / rackSlots.length : 0;
+  if (pct > 0.9) {
+    html += `<div style="color:#f85149;">Rack space critical! ${(pct*100).toFixed(0)}% full</div>`;
+  } else if (pct > 0.7) {
+    html += `<div style="color:#d29922;">Rack space warning: ${(pct*100).toFixed(0)}% full</div>`;
+  }
+  if (pendingInbound > n * 2) {
+    html += `<div style="color:#d29922;">Inbound queue building: ${Math.floor(pendingInbound)} waiting</div>`;
+  }
+  if (!html) html = '<div style="color:#3fb950;">All systems nominal</div>';
+  html += `<div style="margin-top:6px;color:#484f58;">Max forklift capacity: ~${maxCapacity}/hr</div>`;
+  document.getElementById('bottleneckInfo').innerHTML = html;
+}
+
+function drawChart() {
+  const c = document.getElementById('chartCanvas');
+  const ctx = c.getContext('2d');
+  const w = c.width = c.offsetWidth * 2;
+  const h = c.height = c.offsetHeight * 2;
+  ctx.clearRect(0, 0, w, h);
+
+  const allData = [...hourlyIn, inThisHour];
+  const allDataOut = [...hourlyOut, outThisHour];
+  const maxVal = Math.max(1, ...allData, ...allDataOut);
+  const barW = allData.length > 0 ? Math.min(w / allData.length - 2, 30) : 30;
+
+  allData.forEach((v, i) => {
+    const bh = (v / maxVal) * (h - 20);
+    const x = i * (barW + 4) + 4;
+    ctx.fillStyle = 'rgba(63,185,80,0.6)';
+    ctx.fillRect(x, h - bh - 10, barW / 2 - 1, bh);
+
+    const oh = (allDataOut[i] || 0) / maxVal * (h - 20);
+    ctx.fillStyle = 'rgba(240,136,62,0.6)';
+    ctx.fillRect(x + barW / 2, h - oh - 10, barW / 2 - 1, oh);
+
+    ctx.fillStyle = '#484f58';
+    ctx.font = '14px sans-serif';
+    ctx.fillText(i + 'h', x, h - 1);
+  });
+
+  // Legend
+  ctx.fillStyle = 'rgba(63,185,80,0.8)';
+  ctx.fillRect(w - 100, 4, 10, 10);
+  ctx.fillStyle = '#8b949e';
+  ctx.font = '14px sans-serif';
+  ctx.fillText('In', w - 86, 14);
+  ctx.fillStyle = 'rgba(240,136,62,0.8)';
+  ctx.fillRect(w - 60, 4, 10, 10);
+  ctx.fillStyle = '#8b949e';
+  ctx.fillText('Out', w - 46, 14);
+}
+
+function renderHeatmap() {
+  document.querySelectorAll('.heat-cell').forEach(e => e.remove());
+  const maxHeat = Math.max(1, ...heatGrid.flat());
+  const whW = parseInt(document.getElementById('whW').value) || 40;
+  const whD = parseInt(document.getElementById('whD').value) || 25;
+
+  for (let gy = 0; gy < whD; gy += 2) {
+    for (let gx = 0; gx < whW; gx += 2) {
+      const val = (heatGrid[gy]?.[gx] || 0) + (heatGrid[gy]?.[gx+1] || 0) +
+                  (heatGrid[gy+1]?.[gx] || 0) + (heatGrid[gy+1]?.[gx+1] || 0);
+      if (val < 0.1) continue;
+      const intensity = Math.min(val / maxHeat, 1);
+      const el = document.createElement('div');
+      el.className = 'heat-cell';
+      el.style.left = gx * CELL + 'px';
+      el.style.top = gy * CELL + 'px';
+      el.style.width = CELL * 2 + 'px';
+      el.style.height = CELL * 2 + 'px';
+      const r = Math.floor(255 * intensity);
+      const g = Math.floor(100 * (1 - intensity));
+      el.style.background = `rgba(${r},${g},0,${intensity * 0.4})`;
+      canvas.appendChild(el);
+    }
+  }
+}
+
+function addLog(type, msg) {
+  const box = document.getElementById('logBox');
+  const h = Math.floor(simTime / 3600);
+  const m = Math.floor((simTime % 3600) / 60);
+  const timeStr = String(h).padStart(2,'0') + ':' + String(m).padStart(2,'0');
+  const cls = type === 'in' ? 'log-in' : type === 'out' ? 'log-out' : 'log-move';
+  box.innerHTML = `<div class="log-entry"><span class="log-time">[${timeStr}]</span> <span class="${cls}">${msg}</span></div>` + box.innerHTML;
+  // Keep last 100
+  while (box.children.length > 100) box.removeChild(box.lastChild);
+}
+
+// ===== CONTROLS =====
+function startSim() {
+  if (simRunning && simPaused) {
+    simPaused = false;
+    document.getElementById('btnPause').textContent = 'Pause';
+    document.getElementById('statusText').textContent = 'Running...';
+    runLoop();
+    return;
+  }
+  resetSim();
+  buildLayout();
+  createForklifts();
+  simRunning = true; simPaused = false;
+  document.getElementById('btnStart').disabled = true;
+  document.getElementById('btnPause').disabled = false;
+  document.getElementById('statusText').textContent = 'Running...';
+  document.getElementById('speedBadge').textContent = document.getElementById('simSpeed').value + 'x speed';
+  addLog('move', 'Simulation started');
+  runLoop();
+}
+
+let lastFrameTime = 0;
+function runLoop() {
+  if (!simRunning || simPaused) return;
+  const now = performance.now();
+  if (lastFrameTime === 0) lastFrameTime = now;
+  const dtReal = Math.min((now - lastFrameTime) / 1000, 0.1); // cap at 100ms
+  lastFrameTime = now;
+
+  simTick(dtReal);
+  simTimer = requestAnimationFrame(runLoop);
+}
+
+function pauseSim() {
+  if (!simRunning) return;
+  simPaused = !simPaused;
+  document.getElementById('btnPause').textContent = simPaused ? 'Resume' : 'Pause';
+  document.getElementById('statusText').textContent = simPaused ? 'Paused' : 'Running...';
+  if (!simPaused) {
+    lastFrameTime = performance.now();
+    runLoop();
+  }
+}
+
+function stopSim() {
+  simRunning = false; simPaused = false;
+  if (simTimer) cancelAnimationFrame(simTimer);
+  document.getElementById('btnStart').disabled = false;
+  document.getElementById('btnPause').disabled = true;
+  document.getElementById('statusText').textContent = 'Completed';
+  addLog('move', 'Simulation completed');
+
+  // Final hour
+  hourlyIn.push(inThisHour);
+  hourlyOut.push(outThisHour);
+  drawChart();
+}
+
+function resetSim() {
+  simRunning = false; simPaused = false;
+  if (simTimer) cancelAnimationFrame(simTimer);
+  simTime = 0; lastFrameTime = 0;
+  inboundCount = 0; outboundCount = 0;
+  hourlyIn = []; hourlyOut = [];
+  inThisHour = 0; outThisHour = 0; lastHour = 0;
+  pendingInbound = 0; pendingOutbound = 0;
+
+  document.getElementById('btnStart').disabled = false;
+  document.getElementById('btnPause').disabled = true;
+  document.getElementById('statusText').textContent = 'Ready';
+  document.getElementById('timeDisplay').textContent = '00:00:00';
+  document.getElementById('valInbound').textContent = '0';
+  document.getElementById('valOutbound').textContent = '0';
+  document.getElementById('valInRate').textContent = '0 /hr';
+  document.getElementById('valOutRate').textContent = '0 /hr';
+  document.getElementById('logBox').innerHTML = '';
+
+  buildLayout();
+  createForklifts();
+  updateDisplay();
+}
+
+function toggleHeatmap() {
+  showHeatmap = !showHeatmap;
+  document.getElementById('btnHeat').classList.toggle('active', showHeatmap);
+  if (!showHeatmap) document.querySelectorAll('.heat-cell').forEach(e => e.remove());
+}
+
+function toggleTrails() {
+  showTrails = !showTrails;
+  document.getElementById('btnTrail').classList.toggle('active', showTrails);
+  if (!showTrails) document.querySelectorAll('.trail-dot').forEach(e => e.remove());
+}
+
+// Speed change
+document.getElementById('simSpeed').addEventListener('change', function() {
+  document.getElementById('speedBadge').textContent = this.value + 'x speed';
+});
+
+// Init
+buildLayout();
+createForklifts();
+</script>
+</body>
+</html>

@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Warehouse Digital Twin</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',sans-serif;background:#0a0e17;color:#e0e0e0;display:flex;height:100vh;overflow:hidden}
+
+/* Layout */
+.left{width:260px;background:#111827;border-right:1px solid #1e293b;display:flex;flex-direction:column;overflow-y:auto;padding:12px;gap:8px}
+.center{flex:1;display:flex;flex-direction:column}
+.right{width:320px;background:#111827;border-left:1px solid #1e293b;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+
+/* Top bar */
+.topbar{height:50px;background:#111827;border-bottom:1px solid #1e293b;display:flex;align-items:center;padding:0 16px;gap:16px}
+.topbar h1{font-size:16px;color:#60a5fa;font-weight:700}
+.clock{font-family:'Consolas',monospace;font-size:20px;color:#34d399;font-weight:700;background:#0a0e17;padding:6px 16px;border-radius:8px;border:1px solid #1e293b;min-width:120px;text-align:center}
+.badge{font-size:11px;padding:4px 10px;border-radius:12px;font-weight:600}
+.badge-speed{background:#1e3a5f;color:#60a5fa}
+.badge-status{background:#064e3b;color:#34d399}
+.badge-status.paused{background:#78350f;color:#fbbf24}
+.badge-status.done{background:#1e293b;color:#94a3b8}
+
+/* Canvas */
+.canvas-wrap{flex:1;overflow:auto;background:#0a0e17}
+.canvas{position:relative;margin:20px}
+.canvas .grid-line-x,.canvas .grid-line-y{position:absolute;background:rgba(30,41,59,0.4)}
+.canvas .ruler{position:absolute;font-size:9px;color:#475569;pointer-events:none}
+
+/* Zones */
+.zone{position:absolute;border-radius:4px;display:flex;align-items:center;justify-content:center;flex-direction:column;font-size:10px;font-weight:600;color:rgba(255,255,255,0.85);text-shadow:0 1px 2px rgba(0,0,0,0.6);user-select:none;border:1.5px solid rgba(255,255,255,0.08);overflow:hidden;transition:box-shadow .3s}
+.zone .z-label{z-index:2;pointer-events:none;text-align:center;line-height:1.2}
+.zone .z-dim{font-size:8px;color:rgba(255,255,255,0.35);z-index:2;pointer-events:none}
+.zone .fill-overlay{position:absolute;bottom:0;left:0;right:0;transition:height .8s,background .5s;z-index:1}
+.zone .fill-pct{position:absolute;bottom:3px;right:5px;font-size:9px;font-weight:700;z-index:3;pointer-events:none}
+.zone.abc-a{box-shadow:inset 0 0 12px rgba(239,68,68,0.15)}
+.zone.abc-b{box-shadow:inset 0 0 12px rgba(234,179,8,0.1)}
+.zone.abc-c{box-shadow:inset 0 0 12px rgba(59,130,246,0.1)}
+.zone .abc-tag{position:absolute;top:2px;left:4px;font-size:8px;font-weight:700;z-index:3;padding:1px 4px;border-radius:3px}
+
+/* Aisle labels */
+.aisle-label{position:absolute;font-size:8px;color:#334155;text-align:center;pointer-events:none;z-index:5;letter-spacing:1px}
+
+/* Forklift */
+.fk{position:absolute;width:14px;height:14px;border-radius:50%;z-index:200;pointer-events:none;transition:left .25s linear,top .25s linear;box-shadow:0 0 6px rgba(255,255,255,0.2)}
+.fk.carry{box-shadow:0 0 10px rgba(251,191,36,0.6)}
+.fk-id{position:absolute;top:-12px;left:50%;transform:translateX(-50%);font-size:7px;color:rgba(255,255,255,0.5);white-space:nowrap;pointer-events:none}
+
+/* Heatmap */
+.hcell{position:absolute;pointer-events:none;z-index:90;transition:background .8s}
+
+/* Trail */
+.trail{position:absolute;width:3px;height:3px;border-radius:50%;pointer-events:none;z-index:80;opacity:.25}
+
+/* Sidebar */
+.sec-title{font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:1px;margin-top:6px;padding-bottom:4px;border-bottom:1px solid #1e293b}
+.pr{display:flex;align-items:center;gap:4px;margin-top:3px}
+.pr label{font-size:11px;color:#94a3b8;width:90px;flex-shrink:0}
+.pr input,.pr select{width:65px;padding:3px 5px;background:#0a0e17;border:1px solid #1e293b;border-radius:4px;color:#e0e0e0;font-size:11px;text-align:center}
+.pr .u{font-size:10px;color:#475569;width:25px}
+
+.btn{padding:8px 12px;border:1px solid #1e293b;border-radius:6px;background:#1e293b;color:#94a3b8;cursor:pointer;font-size:12px;font-weight:600;transition:all .15s;text-align:center}
+.btn:hover{border-color:#60a5fa;color:#fff}
+.btn-go{background:#059669;border-color:#059669;color:#fff}
+.btn-go:hover{background:#047857}
+.btn-stop{background:#dc2626;border-color:#dc2626;color:#fff}
+.btn-stop:hover{background:#b91c1c}
+.btn-act{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.brow{display:flex;gap:4px}.brow .btn{flex:1}
+
+/* Right panel cards */
+.card{background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:10px}
+.card-t{font-size:10px;color:#64748b;text-transform:uppercase;letter-spacing:.5px}
+.card-v{font-size:22px;font-weight:700;color:#60a5fa;margin-top:2px}
+.card-s{font-size:10px;color:#475569;margin-top:1px}
+.card-row{display:flex;gap:6px}.card-row .card{flex:1}
+
+.pbar{width:100%;height:6px;background:#1e293b;border-radius:3px;overflow:hidden;margin-top:4px}
+.pfill{height:100%;border-radius:3px;transition:width .5s,background .3s}
+
+.chart-box{width:100%;height:80px;position:relative}.chart-box canvas{width:100%;height:100%}
+
+.fk-list{font-size:10px;margin-top:4px}
+.fk-row{display:flex;align-items:center;gap:4px;padding:2px 0;border-bottom:1px solid #1e293b}
+.fk-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.fk-bar{flex:1;height:4px;background:#1e293b;border-radius:2px;overflow:hidden}
+.fk-bar-fill{height:100%;border-radius:2px;transition:width .5s}
+
+.log{background:#0a0e17;border:1px solid #1e293b;border-radius:6px;padding:6px;font-size:10px;font-family:'Consolas',monospace;color:#64748b;height:120px;overflow-y:auto}
+.log .l-t{color:#334155}.log .l-i{color:#34d399}.log .l-o{color:#f97316}.log .l-w{color:#fbbf24}.log .l-e{color:#ef4444}
+
+.bottleneck{font-size:11px;color:#94a3b8;line-height:1.5}
+.bn-ok{color:#34d399}.bn-warn{color:#fbbf24}.bn-crit{color:#ef4444}
+
+/* Tab */
+.tabs{display:flex;gap:2px;margin-bottom:6px}
+.tab{padding:5px 10px;font-size:11px;color:#64748b;cursor:pointer;border-radius:4px 4px 0 0;transition:all .15s}
+.tab.active{background:#1e293b;color:#60a5fa;font-weight:600}
+.tab-content{display:none}.tab-content.active{display:block}
+</style>
+</head>
+<body>
+
+<!-- LEFT PANEL -->
+<div class="left">
+  <div style="font-size:15px;font-weight:700;color:#60a5fa">Digital Twin</div>
+  <div style="font-size:10px;color:#475569">Warehouse Simulation Engine</div>
+
+  <div class="sec-title">Warehouse</div>
+  <div class="pr"><label>Width:</label><input id="pWhW" type="number" value="50" step="1"><span class="u">m</span></div>
+  <div class="pr"><label>Depth:</label><input id="pWhD" type="number" value="30" step="1"><span class="u">m</span></div>
+  <div class="pr"><label>Ceiling H:</label><input id="pCeil" type="number" value="10" step="0.5"><span class="u">m</span></div>
+
+  <div class="sec-title">Rack (Selective)</div>
+  <div class="pr"><label>Rows:</label><input id="pRRows" type="number" value="6" min="1" max="20"></div>
+  <div class="pr"><label>Bays/Row:</label><input id="pRBays" type="number" value="12" min="1" max="40"></div>
+  <div class="pr"><label>Levels:</label><input id="pRLevels" type="number" value="4" min="1" max="8"></div>
+  <div class="pr"><label>Bay width:</label><input id="pBayW" type="number" value="2.7" step="0.1"><span class="u">m</span></div>
+  <div class="pr"><label>Rack depth:</label><input id="pRDepth" type="number" value="1.0" step="0.1"><span class="u">m</span></div>
+  <div class="pr"><label>Aisle width:</label><input id="pAisleW" type="number" value="3.5" step="0.1"><span class="u">m</span></div>
+  <div class="pr"><label>ABC ratio:</label><input id="pABC" type="text" value="20,30,50" style="width:65px"><span class="u">%</span></div>
+
+  <div class="sec-title">Resources</div>
+  <div class="pr"><label>Forklifts:</label><input id="pForks" type="number" value="5" min="1" max="15"></div>
+  <div class="pr"><label>Speed:</label><input id="pForkSpd" type="number" value="2.5" step="0.1"><span class="u">m/s</span></div>
+  <div class="pr"><label>Pick time:</label><input id="pPick" type="number" value="12"><span class="u">sec</span></div>
+  <div class="pr"><label>Put time:</label><input id="pPut" type="number" value="15"><span class="u">sec</span></div>
+  <div class="pr"><label>Level penalty:</label><input id="pLvlP" type="number" value="5"><span class="u">sec/L</span></div>
+
+  <div class="sec-title">Demand</div>
+  <div class="pr"><label>Inbound:</label><input id="pInRate" type="number" value="40"><span class="u">/hr</span></div>
+  <div class="pr"><label>Outbound:</label><input id="pOutRate" type="number" value="35"><span class="u">/hr</span></div>
+  <div class="pr"><label>Peak hours:</label><input id="pPeak" type="text" value="9,10,14,15" style="width:65px"></div>
+  <div class="pr"><label>Peak mult:</label><input id="pPeakM" type="number" value="1.8" step="0.1"><span class="u">x</span></div>
+  <div class="pr"><label>Init fill:</label><input id="pInitFill" type="number" value="45" min="0" max="100"><span class="u">%</span></div>
+
+  <div class="sec-title">Simulation</div>
+  <div class="pr"><label>Duration:</label><input id="pDur" type="number" value="8" min="1" max="24"><span class="u">hrs</span></div>
+  <div class="pr"><label>Speed:</label>
+    <select id="pSpeed">
+      <option value="1">1x</option><option value="5">5x</option><option value="10">10x</option>
+      <option value="30" selected>30x</option><option value="60">60x</option><option value="120">120x</option><option value="300">300x</option>
+    </select>
+  </div>
+
+  <div class="sec-title">Display</div>
+  <div class="brow">
+    <button class="btn" id="bHeat" onclick="toggleHeat()">Heatmap</button>
+    <button class="btn" id="bTrail" onclick="toggleTrail()">Trails</button>
+  </div>
+
+  <div style="margin-top:8px"></div>
+  <button class="btn btn-go" id="bStart" onclick="startSim()">Start Simulation</button>
+  <div class="brow">
+    <button class="btn" id="bPause" onclick="pauseSim()" disabled>Pause</button>
+    <button class="btn btn-stop" id="bReset" onclick="resetSim()">Reset</button>
+  </div>
+
+  <div class="sec-title" style="margin-top:12px">Scenario</div>
+  <div class="brow">
+    <button class="btn" onclick="scenario('base')">Base</button>
+    <button class="btn" onclick="scenario('peak')">Peak Load</button>
+  </div>
+  <div class="brow">
+    <button class="btn" onclick="scenario('addfork')">+2 Forklifts</button>
+    <button class="btn" onclick="scenario('dense')">Dense Rack</button>
+  </div>
+</div>
+
+<!-- CENTER -->
+<div class="center">
+  <div class="topbar">
+    <h1>Warehouse Digital Twin</h1>
+    <div class="clock" id="clock">00:00:00</div>
+    <span class="badge badge-speed" id="bSpeed">30x</span>
+    <span class="badge badge-status" id="bStatus">Ready</span>
+    <span style="flex:1"></span>
+    <span style="font-size:11px;color:#475569" id="whInfo">50m x 30m</span>
+  </div>
+  <div class="canvas-wrap">
+    <div class="canvas" id="cv"></div>
+  </div>
+</div>
+
+<!-- RIGHT PANEL -->
+<div class="right">
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('dashboard')">Dashboard</div>
+    <div class="tab" onclick="switchTab('analysis')">Analysis</div>
+    <div class="tab" onclick="switchTab('log')">Log</div>
+  </div>
+
+  <!-- Dashboard tab -->
+  <div class="tab-content active" id="tab-dashboard">
+    <div class="card-row">
+      <div class="card"><div class="card-t">Inbound</div><div class="card-v" id="vIn">0</div><div class="card-s" id="vInR">0/hr</div></div>
+      <div class="card"><div class="card-t">Outbound</div><div class="card-v" id="vOut">0</div><div class="card-s" id="vOutR">0/hr</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-t">Rack Occupancy</div>
+      <div class="card-v" id="vOcc">0%</div>
+      <div class="pbar"><div class="pfill" id="occBar" style="width:0%;background:#059669"></div></div>
+      <div class="card-s"><span id="vFilled">0</span>/<span id="vTotal">0</span> slots | <span id="vPallets">0</span> pallets</div>
+    </div>
+
+    <div class="card">
+      <div class="card-t">Occupancy by ABC Zone</div>
+      <div style="margin-top:4px">
+        <div class="pr"><label style="width:40px;color:#ef4444;font-weight:700">A:</label><div class="pbar" style="flex:1"><div class="pfill" id="abcA" style="width:0%;background:#ef4444"></div></div><span class="u" id="abcAv">0%</span></div>
+        <div class="pr"><label style="width:40px;color:#eab308;font-weight:700">B:</label><div class="pbar" style="flex:1"><div class="pfill" id="abcB" style="width:0%;background:#eab308"></div></div><span class="u" id="abcBv">0%</span></div>
+        <div class="pr"><label style="width:40px;color:#3b82f6;font-weight:700">C:</label><div class="pbar" style="flex:1"><div class="pfill" id="abcC" style="width:0%;background:#3b82f6"></div></div><span class="u" id="abcCv">0%</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-t">Forklift Utilization</div>
+      <div class="card-v" id="vFUtil">0%</div>
+      <div class="pbar"><div class="pfill" id="fBar" style="width:0%;background:#3b82f6"></div></div>
+      <div class="fk-list" id="fkList"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-t">Throughput / Hour</div>
+      <div class="chart-box"><canvas id="chartTp"></canvas></div>
+    </div>
+
+    <div class="card">
+      <div class="card-t">Avg Travel Distance</div>
+      <div class="card-v" id="vDist">0 m</div>
+      <div class="card-s" id="vDistTrips">0 trips measured</div>
+    </div>
+  </div>
+
+  <!-- Analysis tab -->
+  <div class="tab-content" id="tab-analysis">
+    <div class="card">
+      <div class="card-t">Bottleneck Analysis</div>
+      <div class="bottleneck" id="bnInfo">Waiting for data...</div>
+    </div>
+    <div class="card">
+      <div class="card-t">Capacity Summary</div>
+      <div class="bottleneck" id="capInfo"></div>
+    </div>
+    <div class="card">
+      <div class="card-t">Efficiency Metrics</div>
+      <div class="bottleneck" id="effInfo"></div>
+    </div>
+    <div class="card">
+      <div class="card-t">Recommendations</div>
+      <div class="bottleneck" id="recInfo">Run simulation to see recommendations</div>
+    </div>
+  </div>
+
+  <!-- Log tab -->
+  <div class="tab-content" id="tab-log">
+    <div class="log" id="logBox"></div>
+  </div>
+</div>
+
+<script>
+// ===================== ENGINE =====================
+const PX = 16; // px per meter
+let cv, simOn=false, simPause=false, simT=0, raf=null, lastT=0;
+let zones=[], slots=[], forks=[], heat=[];
+let nIn=0, nOut=0, hIn=[], hOut=[], cIn=0, cOut=0, lastH=0;
+let pIn=0, pOut=0;
+let showH=false, showTr=false;
+let tripDists=[], totalTrips=0;
+
+// ---- TYPES ----
+const ZT={
+  'dock-in':{c:'#0d9488'},
+  'dock-out':{c:'#0891b2'},
+  'stage-in':{c:'#7c3aed'},
+  'stage-out':{c:'#7c3aed'},
+  'rack':{c:'#c2410c'},
+  'office':{c:'#475569'},
+  'charge':{c:'#ca8a04'},
+};
+
+// ---- BUILD ----
+function build(){
+  cv=document.getElementById('cv');
+  cv.innerHTML='';
+  zones=[];slots=[];
+  const W=+gv('pWhW'),D=+gv('pWhD');
+  const rR=+gv('pRRows'),rB=+gv('pRBays'),rL=+gv('pRLevels');
+  const bayW=+gv('pBayW'),rD=+gv('pRDepth'),aW=+gv('pAisleW');
+  const abcStr=gv('pABC').split(',').map(Number);
+  const initFill=(+gv('pInitFill'))/100;
+
+  cv.style.width=W*PX+'px';cv.style.height=D*PX+'px';
+  cv.style.backgroundSize=PX+'px '+PX+'px';
+  cv.style.backgroundImage='linear-gradient(to right,rgba(30,41,59,0.25) 1px,transparent 1px),linear-gradient(to bottom,rgba(30,41,59,0.25) 1px,transparent 1px)';
+
+  document.getElementById('whInfo').textContent=W+'m x '+D+'m';
+
+  // Rulers every 5m
+  for(let x=5;x<W;x+=5){let r=document.createElement('div');r.className='ruler';r.style.left=x*PX-6+'px';r.style.top='-14px';r.textContent=x+'m';cv.appendChild(r)}
+  for(let y=5;y<D;y+=5){let r=document.createElement('div');r.className='ruler';r.style.left='-22px';r.style.top=y*PX-6+'px';r.textContent=y+'m';cv.appendChild(r)}
+
+  // Docks
+  addZone('dock-in','Receiving\nDock',0,2,3,D-4,'dock-in');
+  addZone('dock-out','Shipping\nDock',W-3,2,3,D-4,'dock-out');
+
+  // Staging
+  addZone('stage-in','Inbound\nStaging',4,1.5,3,D-3,'stage-in');
+  addZone('stage-out','Outbound\nStaging',W-7,1.5,3,D-3,'stage-out');
+
+  // Office & charging
+  addZone('office','Office',0,0,6,1.5,'office');
+  addZone('charge','Charging\nStation',W-4,0,4,1.5,'charge');
+
+  // Racks with ABC
+  const rackAreaX=9, rackAreaEndX=W-9;
+  const rackTotalW=rB*bayW;
+  const rackStartX=rackAreaX+((rackAreaEndX-rackAreaX)-rackTotalW)/2;
+  const rackStartY=2.5;
+
+  // Determine ABC zones (A=rows closest to docks)
+  const abcA=Math.max(1,Math.round(rR*abcStr[0]/100));
+  const abcB=Math.max(1,Math.round(rR*abcStr[1]/100));
+
+  for(let r=0;r<rR;r++){
+    const ry=rackStartY+r*(rD*2+aW); // double-deep back-to-back
+    if(ry+rD*2>D-1)break;
+    const abc=r<abcA?'A':(r<abcA+abcB?'B':'C');
+    const zi=addZone('rack',`Row ${String.fromCharCode(65+r)}\n(${abc}-Zone)`,rackStartX,ry,rackTotalW,rD*2,'rack');
+    zones[zi].abc=abc;
+    zones[zi].levels=rL;
+    zones[zi].bays=rB;
+    zones[zi].rackRow=r;
+
+    // Create slots
+    for(let l=0;l<rL;l++){
+      for(let b=0;b<rB;b++){
+        const fillProb=abc==='A'?initFill*1.3:abc==='B'?initFill:initFill*0.7;
+        slots.push({zi,level:l,bay:b,abc,filled:Math.random()<Math.min(fillProb,1),
+          x:rackStartX+b*bayW+bayW/2, y:ry+rD});
+      }
+    }
+
+    // Aisle label
+    if(r<rR-1){
+      const ay=ry+rD*2+aW/2;
+      const al=document.createElement('div');
+      al.className='aisle-label';
+      al.style.left=rackStartX*PX+'px';
+      al.style.top=(ay-0.4)*PX+'px';
+      al.style.width=rackTotalW*PX+'px';
+      al.textContent=`AISLE ${r+1}`;
+      cv.appendChild(al);
+    }
+  }
+
+  // Heatmap grid
+  heat=[];
+  for(let y=0;y<D;y++){heat[y]=[];for(let x=0;x<W;x++)heat[y][x]=0}
+}
+
+function addZone(type,label,x,y,w,h,id){
+  const i=zones.length;
+  const z={id:id||'z'+i,type,label,x,y,w,h,abc:null,levels:0,bays:0};
+  zones.push(z);
+
+  const el=document.createElement('div');
+  el.className='zone'+(z.abc?' abc-'+z.abc.toLowerCase():'');
+  el.id='z-'+z.id;
+  el.style.left=x*PX+'px';el.style.top=y*PX+'px';
+  el.style.width=w*PX+'px';el.style.height=h*PX+'px';
+  el.style.background=ZT[type]?.c||'#333';
+
+  let inner=`<span class="z-label">${label.replace(/\n/g,'<br>')}</span>`;
+  inner+=`<span class="z-dim">${w.toFixed(1)}x${h.toFixed(1)}m</span>`;
+  if(type==='rack'){
+    inner+=`<div class="fill-overlay" id="fo-${z.id}" style="height:0%;background:rgba(0,0,0,0.4)"></div>`;
+    inner+=`<span class="fill-pct" id="fp-${z.id}"></span>`;
+  }
+  el.innerHTML=inner;
+  cv.appendChild(el);
+
+  // Add ABC tag after render
+  if(z.abc){
+    setTimeout(()=>{
+      const tag=document.createElement('span');
+      tag.className='abc-tag';
+      tag.style.background=z.abc==='A'?'#ef4444':z.abc==='B'?'#eab308':'#3b82f6';
+      tag.style.color='#fff';
+      tag.textContent=z.abc;
+      el.appendChild(tag);
+      el.classList.add('abc-'+z.abc.toLowerCase());
+    },0);
+  }
+  return i;
+}
+
+// ---- FORKLIFTS ----
+function makeForks(){
+  document.querySelectorAll('.fk').forEach(e=>e.remove());
+  forks=[];
+  const n=+gv('pForks'), D=+gv('pWhD');
+  const cols=['#60a5fa','#34d399','#f472b6','#a78bfa','#fbbf24','#fb923c','#38bdf8','#4ade80','#e879f9','#f87171','#818cf8','#22d3ee'];
+  const chargeZ=zones.find(z=>z.id==='charge');
+  for(let i=0;i<n;i++){
+    const f={id:i,color:cols[i%cols.length],x:chargeZ?chargeZ.x+1+i:5,y:chargeZ?chargeZ.y+0.7:1,
+      state:'idle',task:null,carry:false,tgtX:0,tgtY:0,busyUntil:0,
+      busyT:0,totalT:0,tripDist:0,curDist:0,waypoints:[],wpIdx:0};
+    forks.push(f);
+    const el=document.createElement('div');
+    el.className='fk';el.id='fk-'+i;
+    el.style.left=(f.x*PX-7)+'px';el.style.top=(f.y*PX-7)+'px';
+    el.style.background=f.color;
+    el.innerHTML=`<span class="fk-id">F${i+1}</span>`;
+    cv.appendChild(el);
+  }
+}
+
+// ---- PATHFINDING (waypoint-based along aisles) ----
+function planPath(fx,fy,tx,ty){
+  // Simple waypoint: go to nearest aisle Y, travel horizontally, go to target aisle Y, then target
+  const racks=zones.filter(z=>z.type==='rack');
+  if(racks.length===0)return[{x:tx,y:ty}];
+
+  const rD=+gv('pRDepth'), aW=+gv('pAisleW');
+  // Find aisle Y positions (between racks)
+  const aisleYs=[];
+  const sortedRacks=[...racks].sort((a,b)=>a.y-b.y);
+  // Top aisle (above first rack)
+  aisleYs.push(sortedRacks[0].y-0.5);
+  for(let i=0;i<sortedRacks.length-1;i++){
+    aisleYs.push(sortedRacks[i].y+sortedRacks[i].h+aW/2);
+  }
+  // Bottom aisle
+  aisleYs.push(sortedRacks[sortedRacks.length-1].y+sortedRacks[sortedRacks.length-1].h+0.5);
+
+  // Cross aisle X positions (left and right of rack area)
+  const rackMinX=Math.min(...racks.map(r=>r.x));
+  const rackMaxX=Math.max(...racks.map(r=>r.x+r.w));
+  const crossL=rackMinX-1;
+  const crossR=rackMaxX+1;
+
+  // Find nearest aisle to source and target
+  const nearestAisle=(y)=>aisleYs.reduce((best,ay)=>Math.abs(ay-y)<Math.abs(best-y)?ay:best,aisleYs[0]);
+  const srcAisle=nearestAisle(fy);
+  const tgtAisle=nearestAisle(ty);
+
+  // Choose cross aisle side
+  const crossX=fx<(rackMinX+rackMaxX)/2?crossL:crossR;
+
+  const wps=[];
+  if(Math.abs(srcAisle-tgtAisle)<0.5){
+    // Same aisle
+    wps.push({x:tx,y:srcAisle});
+    wps.push({x:tx,y:ty});
+  } else {
+    // Go to cross aisle, change aisle, go to target
+    wps.push({x:fx,y:srcAisle}); // enter source aisle
+    wps.push({x:crossX,y:srcAisle}); // go to cross aisle
+    wps.push({x:crossX,y:tgtAisle}); // travel to target aisle
+    wps.push({x:tx,y:tgtAisle}); // enter target aisle
+    wps.push({x:tx,y:ty}); // arrive
+  }
+  return wps;
+}
+
+function assignTask(f){
+  const racks=zones.filter(z=>z.type==='rack');
+  if(!racks.length)return;
+
+  const doIn=pIn>=1||(pOut<1&&Math.random()<0.55);
+  const stageIn=zones.find(z=>z.id==='stage-in');
+  const stageOut=zones.find(z=>z.id==='stage-out');
+
+  if(doIn&&pIn>=1){
+    pIn--;
+    // Prefer A-zone racks for inbound (high turnover)
+    const abcSlots=slots.filter(s=>!s.filled);
+    const aSlots=abcSlots.filter(s=>s.abc==='A');
+    const target=aSlots.length>0&&Math.random()<0.6?aSlots[Math.floor(Math.random()*aSlots.length)]:abcSlots.length>0?abcSlots[Math.floor(Math.random()*abcSlots.length)]:null;
+    if(!target){f.state='idle';return}
+
+    const pickX=stageIn.x+stageIn.w/2;
+    const pickY=stageIn.y+Math.random()*stageIn.h;
+    f.task='inbound';
+    f.waypoints=planPath(f.x,f.y,pickX,pickY);
+    f.waypoints.push({x:pickX,y:pickY,action:'pick'});
+    const dropWps=planPath(pickX,pickY,target.x,target.y);
+    dropWps[dropWps.length-1].action='drop';
+    dropWps[dropWps.length-1].slotIdx=slots.indexOf(target);
+    dropWps[dropWps.length-1].level=target.level;
+    f.waypoints.push(...dropWps);
+    f.wpIdx=0;f.state='moving';f.carry=false;f.curDist=0;
+    setWpTarget(f);
+  } else if(pOut>=1){
+    pOut--;
+    const filledSlots=slots.filter(s=>s.filled);
+    const aFilled=filledSlots.filter(s=>s.abc==='A');
+    const target=aFilled.length>0&&Math.random()<0.6?aFilled[Math.floor(Math.random()*aFilled.length)]:filledSlots.length>0?filledSlots[Math.floor(Math.random()*filledSlots.length)]:null;
+    if(!target){f.state='idle';return}
+
+    f.task='outbound';
+    f.waypoints=planPath(f.x,f.y,target.x,target.y);
+    f.waypoints[f.waypoints.length-1].action='pick';
+    f.waypoints[f.waypoints.length-1].slotIdx=slots.indexOf(target);
+    f.waypoints[f.waypoints.length-1].level=target.level;
+    const dropX=stageOut.x+stageOut.w/2;
+    const dropY=stageOut.y+Math.random()*stageOut.h;
+    const dropWps=planPath(target.x,target.y,dropX,dropY);
+    dropWps[dropWps.length-1].action='drop';
+    f.waypoints.push(...dropWps);
+    f.wpIdx=0;f.state='moving';f.carry=false;f.curDist=0;
+    setWpTarget(f);
+  } else {
+    f.state='idle';
+  }
+}
+
+function setWpTarget(f){
+  if(f.wpIdx>=f.waypoints.length){
+    // Trip done
+    if(f.curDist>0){tripDists.push(f.curDist);totalTrips++}
+    f.state='idle';f.task=null;return;
+  }
+  const wp=f.waypoints[f.wpIdx];
+  f.tgtX=wp.x;f.tgtY=wp.y;
+}
+
+// ---- SIMULATION TICK ----
+function tick(dtR){
+  const spd=+gv('pSpeed');
+  const dt=dtR*spd;
+  const dur=(+gv('pDur'))*3600;
+  const fSpd=+gv('pForkSpd');
+  const pickT=+gv('pPick');
+  const putT=+gv('pPut');
+  const lvlP=+gv('pLvlP');
+  const inR=(+gv('pInRate'))/3600;
+  const outR=(+gv('pOutRate'))/3600;
+  const peakHrs=gv('pPeak').split(',').map(Number);
+  const peakM=+gv('pPeakM');
+
+  simT+=dt;
+  if(simT>=dur){endSim();return}
+
+  // Hour tracking
+  const curH=Math.floor(simT/3600);
+  if(curH>lastH){hIn.push(cIn);hOut.push(cOut);cIn=0;cOut=0;lastH=curH}
+
+  // Demand with peak pattern
+  const h=simT/3600%24;
+  const isPeak=peakHrs.some(ph=>Math.abs(h-ph)<0.5);
+  const mult=isPeak?peakM:1;
+  pIn+=inR*mult*dt;
+  pOut+=outR*mult*dt;
+
+  // Forklifts
+  const W=+gv('pWhW'),D=+gv('pWhD');
+  forks.forEach(f=>{
+    f.totalT+=dt;
+    if(f.state==='idle'){assignTask(f);return}
+    if(f.state==='busy'){
+      if(simT>=f.busyUntil){
+        f.busyT+=(f.busyUntil-(simT-dt)>0?f.busyUntil-(simT-dt):0);
+        const wp=f.waypoints[f.wpIdx];
+        if(wp.action==='pick'){
+          f.carry=true;
+          if(f.task==='outbound'&&wp.slotIdx!=null)slots[wp.slotIdx].filled=false;
+        }else if(wp.action==='drop'){
+          f.carry=false;
+          if(f.task==='inbound'&&wp.slotIdx!=null)slots[wp.slotIdx].filled=true;
+          if(f.task==='inbound'){nIn++;cIn++;addLog('i',`F${f.id+1} stored pallet`)}
+          else{nOut++;cOut++;addLog('o',`F${f.id+1} shipped pallet`)}
+        }
+        f.wpIdx++;
+        setWpTarget(f);
+      }else{f.busyT+=dt}
+      return;
+    }
+
+    // Moving
+    const dx=f.tgtX-f.x,dy=f.tgtY-f.y;
+    const dist=Math.sqrt(dx*dx+dy*dy);
+    const step=fSpd*dt;
+    if(dist<=step+0.05){
+      f.curDist+=dist;
+      f.x=f.tgtX;f.y=f.tgtY;
+      f.busyT+=dt;
+      const wp=f.waypoints[f.wpIdx];
+      if(wp.action){
+        const lvl=wp.level||0;
+        const wt=(wp.action==='pick'?pickT:putT)+lvl*lvlP;
+        f.state='busy';f.busyUntil=simT+wt;
+      }else{
+        f.wpIdx++;setWpTarget(f);
+      }
+    }else{
+      const moved=step;
+      f.x+=dx/dist*moved;f.y+=dy/dist*moved;
+      f.curDist+=moved;f.busyT+=dt;
+    }
+
+    // Heatmap
+    const gx=Math.floor(f.x),gy=Math.floor(f.y);
+    if(heat[gy]&&heat[gy][gx]!=null)heat[gy][gx]+=dt;
+  });
+
+  render();
+}
+
+// ---- RENDER ----
+function render(){
+  // Clock
+  const h=Math.floor(simT/3600),m=Math.floor(simT%3600/60),s=Math.floor(simT%60);
+  document.getElementById('clock').textContent=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+
+  // Forklifts
+  forks.forEach(f=>{
+    const el=document.getElementById('fk-'+f.id);
+    if(!el)return;
+    el.style.left=(f.x*PX-7)+'px';el.style.top=(f.y*PX-7)+'px';
+    el.className='fk'+(f.carry?' carry':'');
+    el.style.background=f.carry?'#fbbf24':f.color;
+
+    if(showTr&&f.state==='moving'){
+      const t=document.createElement('div');t.className='trail';
+      t.style.left=f.x*PX+'px';t.style.top=f.y*PX+'px';t.style.background=f.color;
+      cv.appendChild(t);setTimeout(()=>t.remove(),4000);
+    }
+  });
+
+  // Stats
+  const hrs=Math.max(simT/3600,0.01);
+  document.getElementById('vIn').textContent=nIn;
+  document.getElementById('vOut').textContent=nOut;
+  document.getElementById('vInR').textContent=(nIn/hrs).toFixed(1)+'/hr';
+  document.getElementById('vOutR').textContent=(nOut/hrs).toFixed(1)+'/hr';
+
+  // Slots
+  const filled=slots.filter(s=>s.filled).length;
+  const total=slots.length;
+  const occ=total>0?(filled/total*100):0;
+  document.getElementById('vOcc').textContent=occ.toFixed(1)+'%';
+  document.getElementById('occBar').style.width=occ+'%';
+  document.getElementById('occBar').style.background=occ>90?'#ef4444':occ>70?'#eab308':'#059669';
+  document.getElementById('vFilled').textContent=filled;
+  document.getElementById('vTotal').textContent=total;
+  document.getElementById('vPallets').textContent=filled;
+
+  // ABC occupancy
+  ['A','B','C'].forEach(abc=>{
+    const as=slots.filter(s=>s.abc===abc);
+    const af=as.filter(s=>s.filled).length;
+    const ap=as.length>0?(af/as.length*100):0;
+    document.getElementById('abc'+abc).style.width=ap+'%';
+    document.getElementById('abc'+abc+'v').textContent=ap.toFixed(0)+'%';
+  });
+
+  // Rack fill visualization
+  zones.filter(z=>z.type==='rack').forEach(z=>{
+    const zi=zones.indexOf(z);
+    const rs=slots.filter(s=>s.zi===zi);
+    const rf=rs.filter(s=>s.filled).length;
+    const rp=rs.length>0?(rf/rs.length*100):0;
+    const fo=document.getElementById('fo-'+z.id);
+    const fp=document.getElementById('fp-'+z.id);
+    if(fo){fo.style.height=rp+'%';fo.style.background=rp>90?'rgba(239,68,68,0.4)':rp>70?'rgba(234,179,8,0.3)':'rgba(0,0,0,0.35)'}
+    if(fp)fp.textContent=rp.toFixed(0)+'%';
+  });
+
+  // Fork utilization
+  let totU=0;let fkH='';
+  forks.forEach(f=>{
+    const u=f.totalT>0?(f.busyT/f.totalT*100):0;totU+=u;
+    const st=f.state==='idle'?'IDLE':f.carry?'CARRY':'MOVE';
+    fkH+=`<div class="fk-row"><div class="fk-dot" style="background:${f.color}"></div><span>F${f.id+1} ${st}</span><div class="fk-bar"><div class="fk-bar-fill" style="width:${u}%;background:${f.color}"></div></div><span style="width:30px;text-align:right">${u.toFixed(0)}%</span></div>`;
+  });
+  const avgU=forks.length>0?totU/forks.length:0;
+  document.getElementById('vFUtil').textContent=avgU.toFixed(0)+'%';
+  document.getElementById('fBar').style.width=avgU+'%';
+  document.getElementById('fBar').style.background=avgU>85?'#ef4444':avgU>60?'#eab308':'#3b82f6';
+  document.getElementById('fkList').innerHTML=fkH;
+
+  // Distance
+  const avgDist=tripDists.length>0?(tripDists.reduce((a,b)=>a+b,0)/tripDists.length):0;
+  document.getElementById('vDist').textContent=avgDist.toFixed(1)+' m';
+  document.getElementById('vDistTrips').textContent=totalTrips+' trips measured';
+
+  // Chart (every 30 frames)
+  if(Math.random()<0.1)drawChart();
+
+  // Bottleneck (every ~2s)
+  if(Math.random()<0.05)updateAnalysis();
+
+  // Heatmap
+  if(showH&&Math.random()<0.05)renderHeat();
+}
+
+function drawChart(){
+  const c=document.getElementById('chartTp');
+  const ctx=c.getContext('2d');
+  const w=c.width=c.offsetWidth*2,h=c.height=c.offsetHeight*2;
+  ctx.clearRect(0,0,w,h);
+
+  const allIn=[...hIn,cIn],allOut=[...hOut,cOut];
+  const mx=Math.max(1,...allIn,...allOut);
+  const bw=allIn.length>0?Math.min(w/allIn.length-3,24):24;
+
+  allIn.forEach((v,i)=>{
+    const x=i*(bw+3)+4;
+    const bh=v/mx*(h-20);
+    ctx.fillStyle='rgba(52,211,153,0.6)';ctx.fillRect(x,h-bh-12,bw/2-1,bh);
+    const oh=(allOut[i]||0)/mx*(h-20);
+    ctx.fillStyle='rgba(249,115,22,0.6)';ctx.fillRect(x+bw/2,h-oh-12,bw/2-1,oh);
+    ctx.fillStyle='#334155';ctx.font='12px sans-serif';ctx.fillText(i+'h',x,h-2);
+  });
+  ctx.fillStyle='rgba(52,211,153,0.8)';ctx.fillRect(w-90,2,8,8);ctx.fillStyle='#64748b';ctx.font='12px sans-serif';ctx.fillText('In',w-78,10);
+  ctx.fillStyle='rgba(249,115,22,0.8)';ctx.fillRect(w-50,2,8,8);ctx.fillText('Out',w-38,10);
+}
+
+function updateAnalysis(){
+  const inR=+gv('pInRate'),outR=+gv('pOutRate');
+  const n=forks.length,pickT=+gv('pPick'),putT=+gv('pPut');
+  const avgDist=tripDists.length>0?tripDists.reduce((a,b)=>a+b,0)/tripDists.length:30;
+  const fSpd=+gv('pForkSpd');
+  const avgCycle=pickT+putT+avgDist/fSpd*2;
+  const maxCap=Math.floor(n*3600/avgCycle);
+  const demand=inR+outR;
+  const filled=slots.filter(s=>s.filled).length;
+  const occ=slots.length>0?filled/slots.length:0;
+
+  // Bottleneck
+  let bn='';
+  if(demand>maxCap*0.9)bn+=`<div class="bn-crit">CRITICAL: Forklift capacity ${maxCap}/hr < demand ${demand}/hr</div>`;
+  else if(demand>maxCap*0.7)bn+=`<div class="bn-warn">WARNING: Approaching capacity limit (${(demand/maxCap*100).toFixed(0)}%)</div>`;
+  else bn+=`<div class="bn-ok">Forklift capacity OK (${(demand/maxCap*100).toFixed(0)}% of max)</div>`;
+
+  if(occ>0.92)bn+=`<div class="bn-crit">CRITICAL: Rack occupancy ${(occ*100).toFixed(0)}%</div>`;
+  else if(occ>0.75)bn+=`<div class="bn-warn">WARNING: Rack occupancy ${(occ*100).toFixed(0)}%</div>`;
+  else bn+=`<div class="bn-ok">Rack space OK (${(occ*100).toFixed(0)}%)</div>`;
+
+  if(pIn>n*3)bn+=`<div class="bn-warn">Inbound queue: ${Math.floor(pIn)} pallets waiting</div>`;
+  if(pOut>n*3)bn+=`<div class="bn-warn">Outbound queue: ${Math.floor(pOut)} pallets waiting</div>`;
+  document.getElementById('bnInfo').innerHTML=bn||'<div class="bn-ok">All systems nominal</div>';
+
+  // Capacity
+  document.getElementById('capInfo').innerHTML=`
+    <div>Max forklift throughput: <b>${maxCap}/hr</b></div>
+    <div>Current demand: <b>${demand}/hr</b></div>
+    <div>Avg cycle time: <b>${avgCycle.toFixed(0)}s</b></div>
+    <div>Avg travel distance: <b>${avgDist.toFixed(1)}m</b></div>
+    <div>Total rack slots: <b>${slots.length}</b></div>
+    <div>Remaining capacity: <b>${slots.length-filled} slots</b></div>
+  `;
+
+  // Efficiency
+  const avgU=forks.reduce((s,f)=>s+(f.totalT>0?f.busyT/f.totalT:0),0)/Math.max(forks.length,1)*100;
+  const throughput=(nIn+nOut)/Math.max(simT/3600,0.01);
+  document.getElementById('effInfo').innerHTML=`
+    <div>Avg forklift utilization: <b>${avgU.toFixed(1)}%</b></div>
+    <div>Total throughput: <b>${throughput.toFixed(1)}/hr</b></div>
+    <div>Inbound processed: <b>${nIn}</b></div>
+    <div>Outbound processed: <b>${nOut}</b></div>
+    <div>Space utilization: <b>${(occ*100).toFixed(1)}%</b></div>
+  `;
+
+  // Recommendations
+  let rec='';
+  if(avgU>85)rec+=`<div class="bn-warn">Consider adding ${Math.ceil((demand-maxCap*0.7)/(3600/avgCycle))} more forklifts</div>`;
+  if(occ>0.8){
+    const hrsLeft=(slots.length-filled)/Math.max((nIn-nOut)/Math.max(simT/3600,0.01),0.01);
+    rec+=`<div class="bn-warn">At current rate, full in ~${hrsLeft.toFixed(1)} hrs</div>`;
+  }
+  if(avgDist>40)rec+=`<div class="bn-warn">High avg distance (${avgDist.toFixed(0)}m). Review ABC allocation</div>`;
+  const aSlots=slots.filter(s=>s.abc==='A');
+  const aOcc=aSlots.length>0?aSlots.filter(s=>s.filled).length/aSlots.length:0;
+  if(aOcc>0.9)rec+=`<div class="bn-crit">A-Zone nearly full (${(aOcc*100).toFixed(0)}%). Rebalance needed</div>`;
+  if(!rec)rec='<div class="bn-ok">No immediate actions required</div>';
+  document.getElementById('recInfo').innerHTML=rec;
+}
+
+function renderHeat(){
+  document.querySelectorAll('.hcell').forEach(e=>e.remove());
+  const W=+gv('pWhW'),D=+gv('pWhD');
+  const mx=Math.max(1,...heat.flat());
+  for(let y=0;y<D;y+=2){
+    for(let x=0;x<W;x+=2){
+      const v=(heat[y]?.[x]||0)+(heat[y]?.[x+1]||0)+(heat[y+1]?.[x]||0)+(heat[y+1]?.[x+1]||0);
+      if(v<0.5)continue;
+      const i=Math.min(v/mx,1);
+      const el=document.createElement('div');el.className='hcell';
+      el.style.left=x*PX+'px';el.style.top=y*PX+'px';el.style.width=PX*2+'px';el.style.height=PX*2+'px';
+      const r=Math.floor(255*i),g=Math.floor(80*(1-i));
+      el.style.background=`rgba(${r},${g},0,${i*0.35})`;
+      cv.appendChild(el);
+    }
+  }
+}
+
+// ---- LOG ----
+function addLog(type,msg){
+  const box=document.getElementById('logBox');
+  const h=Math.floor(simT/3600),m=Math.floor(simT%3600/60);
+  const ts=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+  const cls=type==='i'?'l-i':type==='o'?'l-o':type==='w'?'l-w':type==='e'?'l-e':'';
+  box.innerHTML=`<div><span class="l-t">[${ts}]</span> <span class="${cls}">${msg}</span></div>`+box.innerHTML;
+  while(box.children.length>200)box.removeChild(box.lastChild);
+}
+
+// ---- CONTROLS ----
+function startSim(){
+  if(simOn&&simPause){simPause=false;document.getElementById('bPause').textContent='Pause';document.getElementById('bStatus').textContent='Running';document.getElementById('bStatus').className='badge badge-status';lastT=performance.now();loop();return}
+  resetSim();build();makeForks();
+  simOn=true;simPause=false;
+  document.getElementById('bStart').disabled=true;
+  document.getElementById('bPause').disabled=false;
+  document.getElementById('bStatus').textContent='Running';document.getElementById('bStatus').className='badge badge-status';
+  document.getElementById('bSpeed').textContent=gv('pSpeed')+'x';
+  addLog('','Simulation started');
+  lastT=performance.now();loop();
+}
+
+function loop(){
+  if(!simOn||simPause)return;
+  const now=performance.now();
+  const dtR=Math.min((now-lastT)/1000,0.1);
+  lastT=now;
+  tick(dtR);
+  raf=requestAnimationFrame(loop);
+}
+
+function pauseSim(){
+  if(!simOn)return;
+  simPause=!simPause;
+  document.getElementById('bPause').textContent=simPause?'Resume':'Pause';
+  document.getElementById('bStatus').textContent=simPause?'Paused':'Running';
+  document.getElementById('bStatus').className='badge badge-status'+(simPause?' paused':'');
+  if(!simPause){lastT=performance.now();loop()}
+}
+
+function endSim(){
+  simOn=false;if(raf)cancelAnimationFrame(raf);
+  document.getElementById('bStart').disabled=false;
+  document.getElementById('bPause').disabled=true;
+  document.getElementById('bStatus').textContent='Done';document.getElementById('bStatus').className='badge badge-status done';
+  hIn.push(cIn);hOut.push(cOut);
+  drawChart();updateAnalysis();
+  addLog('','Simulation completed');
+}
+
+function resetSim(){
+  simOn=false;simPause=false;if(raf)cancelAnimationFrame(raf);
+  simT=0;lastT=0;nIn=0;nOut=0;hIn=[];hOut=[];cIn=0;cOut=0;lastH=0;pIn=0;pOut=0;tripDists=[];totalTrips=0;
+  document.getElementById('bStart').disabled=false;
+  document.getElementById('bPause').disabled=true;
+  document.getElementById('bStatus').textContent='Ready';document.getElementById('bStatus').className='badge badge-status';
+  document.getElementById('clock').textContent='00:00:00';
+  document.getElementById('vIn').textContent='0';document.getElementById('vOut').textContent='0';
+  document.getElementById('vInR').textContent='0/hr';document.getElementById('vOutR').textContent='0/hr';
+  document.getElementById('logBox').innerHTML='';
+  build();makeForks();render();
+}
+
+function toggleHeat(){showH=!showH;document.getElementById('bHeat').classList.toggle('btn-act',showH);if(!showH)document.querySelectorAll('.hcell').forEach(e=>e.remove())}
+function toggleTrail(){showTr=!showTr;document.getElementById('bTrail').classList.toggle('btn-act',showTr);if(!showTr)document.querySelectorAll('.trail').forEach(e=>e.remove())}
+
+// ---- SCENARIOS ----
+function scenario(name){
+  if(name==='base'){sv('pWhW',50);sv('pWhD',30);sv('pRRows',6);sv('pRBays',12);sv('pRLevels',4);sv('pForks',5);sv('pInRate',40);sv('pOutRate',35);sv('pInitFill',45)}
+  else if(name==='peak'){sv('pInRate',70);sv('pOutRate',60);sv('pPeakM',2.2)}
+  else if(name==='addfork'){sv('pForks',7)}
+  else if(name==='dense'){sv('pRRows',8);sv('pRBays',15);sv('pAisleW',2.8)}
+  resetSim();
+}
+
+// ---- TABS ----
+function switchTab(name){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(t=>t.classList.remove('active'));
+  document.querySelector(`.tab-content#tab-${name}`).classList.add('active');
+  event.target.classList.add('active');
+}
+
+// ---- UTIL ----
+function gv(id){return document.getElementById(id).value}
+function sv(id,v){document.getElementById(id).value=v}
+
+// Speed change
+document.getElementById('pSpeed').addEventListener('change',function(){document.getElementById('bSpeed').textContent=this.value+'x'});
+
+// Init
+build();makeForks();
+</script>
+</body>
+</html>
